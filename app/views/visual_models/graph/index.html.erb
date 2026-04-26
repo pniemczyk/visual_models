@@ -1,0 +1,97 @@
+<% content_for :title, "#{@title} — #{@scope}" %>
+
+<div class="visual-models-header">
+  <h1 class="visual-models-h1"><%= @title %></h1>
+  <div class="visual-models-hint">
+    Click a model to inspect &middot; Drag to rearrange &middot; Scroll to zoom
+  </div>
+</div>
+
+<% if @scopes.size > 1 %>
+  <div class="visual-models-tabs">
+    <% @scopes.each do |s| %>
+      <%= link_to s,
+            visual_models.root_path(scope: s),
+            class: "visual-models-tab#{@scope == s ? ' active' : ''}" %>
+    <% end %>
+  </div>
+<% end %>
+
+<div class="graph-wrap"
+     data-controller="graph"
+     data-graph-graph-value="<%= @initial_graph %>"
+     data-graph-scope-value="<%= @scope %>"
+     data-graph-source-url-value="<%= visual_models.source_path %>">
+
+  <%# Search %>
+  <div class="graph-search">
+    <input type="search"
+           placeholder="Search models…"
+           class="visual-models-search-input"
+           data-graph-target="search"
+           data-action="input->graph#search">
+  </div>
+
+  <%# Toolbar %>
+  <div class="graph-toolbar">
+    <button class="btn btn-ghost btn-icon" data-action="click->graph#toggleAttrs" title="Show/hide attributes">
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h10M4 18h16"/>
+      </svg>
+    </button>
+    <button class="btn btn-ghost btn-icon" data-action="click->graph#zoomIn" title="Zoom in">
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+      </svg>
+    </button>
+    <button class="btn btn-ghost btn-icon" data-action="click->graph#zoomOut" title="Zoom out">
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M20 12H4"/>
+      </svg>
+    </button>
+    <button class="btn btn-ghost btn-icon" data-action="click->graph#zoomFit" title="Fit to screen">
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5v-4m0 4h-4m4 0l-5-5"/>
+      </svg>
+    </button>
+    <button class="btn btn-ghost btn-icon" data-action="click->graph#resetLayout" title="Reset layout">
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+      </svg>
+    </button>
+  </div>
+
+  <svg width="100%" height="100%" style="display:block;" data-graph-target="svg"></svg>
+
+  <%# Legend %>
+  <div class="graph-legend">
+    <div class="legend-item"><span class="swatch line solid"></span><span>belongs_to / has_one</span></div>
+    <div class="legend-item"><span class="swatch line many"></span><span>has_many</span></div>
+    <div class="legend-item"><span class="swatch line through"></span><span>has_many :through</span></div>
+    <div class="legend-item"><span class="swatch line habtm"></span><span>HABTM</span></div>
+    <div class="legend-item"><span class="swatch line poly"></span><span>polymorphic</span></div>
+    <div class="legend-item"><span class="swatch line sti"></span><span>STI</span></div>
+  </div>
+
+  <%# Detail panel %>
+  <aside class="graph-panel" data-graph-target="panel" hidden>
+    <header class="graph-panel-header">
+      <div class="graph-panel-title" data-graph-target="panelTitle"></div>
+      <button class="btn btn-ghost btn-icon"
+              data-graph-target="sourceBtn"
+              data-action="click->graph#openSource"
+              title="View source file"
+              hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"/>
+        </svg>
+      </button>
+      <button class="btn btn-ghost btn-icon" data-action="click->graph#closePanel" title="Close">
+        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+        </svg>
+      </button>
+    </header>
+    <div class="graph-panel-body" data-graph-target="panelBody"></div>
+  </aside>
+</div>

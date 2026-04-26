@@ -1,0 +1,53 @@
+# ── Ruby gem build artefacts ──────────────────────────────────────────────
+*.gem
+*.rbc
+/pkg/
+/Gemfile.lock
+
+# ── Bundler ───────────────────────────────────────────────────────────────
+/.bundle
+vendor/bundle
+
+# ── Example app — generated / sensitive files ─────────────────────────────
+example/.bundle/
+example/config/master.key
+example/config/credentials.yml.enc
+
+# SQLite databases (db/ and storage/)
+example/db/development.sqlite3
+example/db/test.sqlite3
+example/db/*.sqlite3-*
+example/storage/*
+!example/storage/.keep
+example/tmp/storage/*
+!example/tmp/storage/.keep
+
+# Logs — keep .keep placeholder, ignore actual log files
+example/log/*
+!example/log/.keep
+
+# Tmp — keep placeholders and pids dir structure, ignore runtime files
+example/tmp/*
+!example/tmp/.keep
+!example/tmp/pids/
+example/tmp/pids/*
+!example/tmp/pids/.keep
+example/tmp/pids/server.pid
+example/tmp/restart.txt
+
+# Built assets and dependencies
+example/public/packs/
+example/public/assets/
+example/node_modules/
+
+# ── Test & coverage ───────────────────────────────────────────────────────
+/coverage/
+.rspec_status
+
+# ── OS & editor noise ─────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/
+.vscode/

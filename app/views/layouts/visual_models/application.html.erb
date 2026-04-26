@@ -1,0 +1,1286 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="visual-models-dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= content_for?(:title) ? yield(:title) : (VisualModels.config.title || 'Model Graph') %></title>
+
+  <%# D3.js and Stimulus from CDN — no asset pipeline required %>
+  <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@hotwired/stimulus@3/dist/stimulus.umd.js"></script>
+  <%# Prism.js for Ruby syntax highlighting in source modal %>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/prismjs@1/themes/prism-tomorrow.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/prismjs@1/plugins/line-numbers/prism-line-numbers.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/prismjs@1/prism.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/prismjs@1/components/prism-ruby.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/prismjs@1/plugins/line-numbers/prism-line-numbers.min.js"></script>
+
+  <style>
+    /* ── Reset & base ───────────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --color-base-100:        #1d232a;
+      --color-base-200:        #191e24;
+      --color-base-300:        #15191e;
+      --color-base-content:    #a6adba;
+      --color-primary:         #38bdf8;
+      --color-primary-content: #003653;
+      --color-secondary:       #818cf8;
+      --color-accent:          #f471b5;
+      --color-neutral:         #2a323c;
+      --color-info:            #0ca6e9;
+      --color-success:         #2bd4bd;
+      --color-warning:         #f4c152;
+      --color-error:           #fb6f84;
+
+      --font-sans: ui-sans-serif, system-ui, -apple-system, sans-serif;
+      --font-mono: ui-monospace, 'Cascadia Code', 'Fira Mono', monospace;
+
+      color-scheme: dark;
+    }
+
+    html, body {
+      height: 100%;
+      background: var(--color-base-100);
+      color: var(--color-base-content);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    /* ── Nav bar ────────────────────────────────────────────────────────── */
+    .visual-models-nav {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 0 20px;
+      height: 52px;
+      background: var(--color-base-200);
+      border-bottom: 1px solid var(--color-base-300);
+      flex-shrink: 0;
+    }
+    .visual-models-nav-brand {
+      font-family: var(--font-mono);
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--color-primary);
+      letter-spacing: .04em;
+    }
+    .visual-models-nav-brand span { opacity: .5; font-weight: 400; }
+    .visual-models-nav-sep { flex: 1; }
+    .visual-models-badge {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--color-warning);
+      color: var(--color-base-100);
+      font-weight: 600;
+      letter-spacing: .04em;
+    }
+
+    /* ── Layout wrapper ─────────────────────────────────────────────────── */
+    .visual-models-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+    .visual-models-content {
+      flex: 1;
+      overflow: hidden;
+      padding: 16px 20px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── Page header ────────────────────────────────────────────────────── */
+    .visual-models-header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .visual-models-h1 {
+      font-size: 20px; font-weight: 700;
+      font-family: var(--font-mono); color: var(--color-base-content);
+    }
+    .visual-models-hint {
+      font-size: 12px; opacity: .5; font-family: var(--font-mono);
+    }
+
+    /* ── Tabs ───────────────────────────────────────────────────────────── */
+    .visual-models-tabs {
+      display: flex;
+      gap: 4px;
+      margin-bottom: 12px;
+      border-bottom: 1px solid var(--color-base-300);
+    }
+    .visual-models-tab {
+      padding: 6px 16px;
+      font-size: 13px;
+      font-family: var(--font-mono);
+      color: var(--color-base-content);
+      opacity: .6;
+      text-decoration: none;
+      border-bottom: 2px solid transparent;
+      margin-bottom: -1px;
+      transition: opacity .15s, border-color .15s;
+    }
+    .visual-models-tab:hover  { opacity: 1; }
+    .visual-models-tab.active { opacity: 1; color: var(--color-primary); border-color: var(--color-primary); }
+
+    /* ── Graph container ────────────────────────────────────────────────── */
+    .graph-wrap {
+      flex: 1;
+      position: relative;
+      background: var(--color-base-200);
+      border: 1px solid var(--color-base-300);
+      border-radius: 8px;
+      overflow: hidden;
+      min-height: 400px;
+    }
+    .graph-toolbar {
+      position: absolute; top: 10px; right: 10px; z-index: 10;
+      display: flex; gap: 6px;
+    }
+    .graph-search {
+      position: absolute; top: 10px; left: 10px; z-index: 10;
+    }
+
+    /* ── Buttons ────────────────────────────────────────────────────────── */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      gap: 6px; padding: 6px 12px; border-radius: 6px; font-size: 13px;
+      font-family: var(--font-sans); font-weight: 500; cursor: pointer;
+      border: 1px solid transparent; transition: background .15s, opacity .15s;
+      text-decoration: none; white-space: nowrap;
+    }
+    .btn-ghost {
+      background: transparent;
+      border-color: var(--color-base-300);
+      color: var(--color-base-content);
+    }
+    .btn-ghost:hover { background: var(--color-base-300); }
+    .btn-icon { width: 32px; height: 32px; padding: 0; }
+
+    /* ── Search input ───────────────────────────────────────────────────── */
+    .visual-models-search-input {
+      background: color-mix(in oklch, var(--color-base-100) 90%, transparent);
+      border: 1px solid var(--color-base-300);
+      border-radius: 6px;
+      color: var(--color-base-content);
+      font-size: 13px;
+      padding: 5px 10px;
+      width: 220px;
+      outline: none;
+      backdrop-filter: blur(4px);
+    }
+    .visual-models-search-input::placeholder { opacity: .45; }
+    .visual-models-search-input:focus { border-color: var(--color-primary); }
+
+    /* ── SVG node styles ────────────────────────────────────────────────── */
+    .model-card { stroke-width: 1.5; filter: drop-shadow(0 2px 8px rgb(0 0 0 / .4)); }
+    .model-card.kind-active_record { fill: var(--color-base-200); stroke: var(--color-base-300); }
+    .model-card.kind-sti_child     { fill: var(--color-base-200); stroke: var(--color-secondary); stroke-opacity: .5; }
+    .model-card.kind-active_model  { fill: var(--color-base-200); stroke: var(--color-accent);    stroke-opacity: .5; }
+    .model-card.kind-abstract      { fill: var(--color-base-300); stroke: var(--color-base-300); stroke-dasharray: 4 3; }
+    /* DB-view backed models get a dashed border + info-coloured stroke */
+    .model-card.is-view            { stroke: var(--color-info); stroke-opacity: .85; stroke-dasharray: 5 3; }
+
+    .model-header-bg.kind-active_record { fill: var(--color-primary);   fill-opacity: .92; }
+    .model-header-bg.kind-sti_child     { fill: var(--color-secondary); fill-opacity: .85; }
+    .model-header-bg.kind-active_model  { fill: var(--color-accent);    fill-opacity: .85; }
+    .model-header-bg.kind-abstract      { fill: var(--color-neutral);   fill-opacity: .85; }
+
+    .model-name {
+      fill: var(--color-primary-content);
+      font-size: 12px; font-weight: 700; font-family: var(--font-mono);
+    }
+    .model-card.kind-sti_child    ~ .model-name,
+    .model-card.kind-active_model ~ .model-name,
+    .model-card.kind-abstract     ~ .model-name { fill: var(--color-base-100); }
+
+    .model-table {
+      fill: var(--color-primary-content);
+      fill-opacity: .65;
+      font-size: 10px; font-family: var(--font-mono);
+    }
+    .field-name {
+      fill: var(--color-base-content); font-size: 11px; font-family: var(--font-mono);
+    }
+    .field-name.fk      { fill: var(--color-info); }
+    .field-name.primary { fill: var(--color-warning); }
+    .field-name.virtual { fill: var(--color-accent); fill-opacity: .85; }
+    .field-type {
+      fill: var(--color-base-content); fill-opacity: .42; font-size: 10px; font-family: var(--font-mono);
+    }
+    .field-divider { stroke: var(--color-base-300); stroke-width: 0.5; }
+
+    .section-divider { stroke: var(--color-base-300); stroke-width: 0.6; stroke-dasharray: 3 2; }
+    .section-label   { fill: var(--color-base-content); fill-opacity: .35; font-size: 9px;
+                       font-family: var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
+
+    /* Polymorphic virtual node */
+    .poly-card        { fill: var(--color-base-300); stroke: var(--color-accent); stroke-width: 1.2; stroke-dasharray: 3 2; }
+    .poly-card.warn-1 { stroke: var(--color-warning); stroke-width: 1.6; }
+    .poly-card.warn-0 { stroke: var(--color-error);   stroke-width: 1.6; }
+    .poly-text        { fill: var(--color-accent); font-size: 11px; font-family: var(--font-mono); font-weight: 600; }
+    .poly-warn        { fill: var(--color-warning); font-size: 13px; font-weight: 700; }
+    .poly-warn.error  { fill: var(--color-error); }
+
+    /* Database badge on header (shown when graph contains >1 database) */
+    .db-badge-bg {
+      fill: var(--color-base-100); fill-opacity: .35;
+      stroke: var(--color-base-100); stroke-opacity: .25;
+    }
+    .db-badge-text {
+      fill: var(--color-primary-content);
+      fill-opacity: .85;
+      font-size: 9px; font-family: var(--font-mono);
+      letter-spacing: .04em; font-weight: 600;
+    }
+
+    /* ── Edges ──────────────────────────────────────────────────────────── */
+    .edge { transition: opacity .2s, stroke-width .2s; fill: none; }
+    .edge.macro-belongs_to               { stroke: var(--color-base-content); stroke-opacity: .55; }
+    .edge.macro-has_one                  { stroke: var(--color-success);      stroke-opacity: .75; }
+    .edge.macro-has_many                 { stroke: var(--color-secondary);    stroke-opacity: .75; }
+    .edge.macro-has_and_belongs_to_many  { stroke: var(--color-secondary);    stroke-opacity: .75; stroke-dasharray: 6 3; }
+    .edge.through                        { stroke-dasharray: 4 3; stroke: var(--color-warning); stroke-opacity: .8; }
+    .edge.polymorphic                    { stroke: var(--color-accent); stroke-opacity: .85; stroke-dasharray: 5 3; }
+    .edge.sti                            { stroke: var(--color-secondary); stroke-opacity: .9; stroke-dasharray: 2 3; }
+
+    .edge-label {
+      fill: var(--color-base-content); fill-opacity: .55;
+      font-size: 10px; font-family: var(--font-mono); pointer-events: none;
+    }
+
+    /* dimmed / highlighted */
+    .model-node.dimmed,
+    .poly-node.dimmed   { opacity: .12; }
+    .edge.dimmed,
+    .edge-label.dimmed  { opacity: .05; }
+    .edge.highlight     { stroke-width: 2.4; stroke-opacity: 1; }
+
+    /* hidden attribute mode */
+    .attrs-hidden .field-name,
+    .attrs-hidden .field-type,
+    .attrs-hidden .field-divider,
+    .attrs-hidden .section-divider,
+    .attrs-hidden .section-label { display: none; }
+
+    /* ── Legend ─────────────────────────────────────────────────────────── */
+    .graph-legend {
+      position: absolute; left: 10px; bottom: 10px; z-index: 10;
+      display: flex; flex-wrap: wrap; gap: 12px;
+      padding: 8px 12px;
+      background: color-mix(in oklch, var(--color-base-100) 86%, transparent);
+      border: 1px solid var(--color-base-300);
+      border-radius: 6px;
+      font-size: 11px; font-family: var(--font-mono);
+      backdrop-filter: blur(4px);
+    }
+    .legend-item { display: flex; align-items: center; gap: 6px; opacity: .85; }
+    .swatch.line { width: 22px; height: 0; border-top: 2px solid var(--color-base-content); }
+    .swatch.line.solid   { border-color: var(--color-base-content); }
+    .swatch.line.many    { border-color: var(--color-secondary); }
+    .swatch.line.through { border-style: dashed; border-color: var(--color-warning); }
+    .swatch.line.habtm   { border-style: dashed; border-color: var(--color-secondary); }
+    .swatch.line.poly    { border-style: dashed; border-color: var(--color-accent); }
+    .swatch.line.sti     { border-style: dotted; border-color: var(--color-secondary); }
+
+    /* ── Detail panel ───────────────────────────────────────────────────── */
+    .graph-panel {
+      position: absolute; top: 10px; right: 56px; bottom: 10px;
+      width: 340px; z-index: 12;
+      background: color-mix(in oklch, var(--color-base-100) 96%, transparent);
+      border: 1px solid var(--color-base-300);
+      border-radius: 8px;
+      box-shadow: 0 8px 28px rgb(0 0 0 / .45);
+      display: flex; flex-direction: column;
+      overflow: hidden;
+      backdrop-filter: blur(4px);
+    }
+    .graph-panel[hidden] { display: none; }
+    .graph-panel-header {
+      display: flex; align-items: center; gap: 8px;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--color-base-300);
+      background: var(--color-base-200);
+    }
+    .graph-panel-title {
+      flex: 1;
+      font-family: var(--font-mono); font-size: 14px; font-weight: 700;
+      color: var(--color-primary);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .graph-panel-body {
+      flex: 1; overflow-y: auto; padding: 12px;
+      font-size: 12px; font-family: var(--font-mono);
+    }
+    .panel-section { margin-bottom: 14px; }
+    .panel-section h3 {
+      font-size: 10px; letter-spacing: .1em; text-transform: uppercase;
+      color: var(--color-base-content); opacity: .55;
+      margin-bottom: 6px; font-weight: 600;
+    }
+    .panel-row {
+      display: flex; justify-content: space-between; gap: 8px;
+      padding: 3px 0; border-bottom: 1px dashed var(--color-base-300);
+    }
+    .panel-row:last-child { border-bottom: 0; }
+    .panel-row .left  { color: var(--color-base-content); }
+    .panel-row .right { color: var(--color-base-content); opacity: .6; }
+    .panel-pill {
+      display: inline-block; padding: 1px 6px; border-radius: 999px;
+      font-size: 10px; margin-right: 4px;
+      background: var(--color-base-300);
+      color: var(--color-base-content);
+    }
+    .panel-pill.macro-belongs_to              { color: var(--color-base-content); }
+    .panel-pill.macro-has_one                 { color: var(--color-success); }
+    .panel-pill.macro-has_many                { color: var(--color-secondary); }
+    .panel-pill.macro-has_and_belongs_to_many { color: var(--color-secondary); }
+    .panel-pill.macro-polymorphic             { color: var(--color-accent); }
+    .panel-pill.macro-through                 { color: var(--color-warning); }
+    .panel-empty { opacity: .5; font-style: italic; }
+    .panel-note {
+      padding: 8px 10px; border-radius: 6px; margin-bottom: 12px;
+      font-size: 11px; line-height: 1.5;
+    }
+    .panel-note.info  { background: color-mix(in oklch, var(--color-info) 14%, transparent);
+                        border: 1px solid color-mix(in oklch, var(--color-info) 35%, transparent);
+                        color: var(--color-info); }
+    .panel-note.warn  { background: color-mix(in oklch, var(--color-warning) 14%, transparent);
+                        border: 1px solid color-mix(in oklch, var(--color-warning) 40%, transparent);
+                        color: var(--color-warning); }
+    .panel-note.error { background: color-mix(in oklch, var(--color-error) 14%, transparent);
+                        border: 1px solid color-mix(in oklch, var(--color-error) 40%, transparent);
+                        color: var(--color-error); }
+    .panel-note strong { font-weight: 700; }
+
+    /* ── Clickable model links in panel ─────────────────────────────────── */
+    .panel-model-link {
+      color: var(--color-primary);
+      text-decoration: none;
+      font-family: var(--font-mono);
+      cursor: pointer;
+    }
+    .panel-model-link:hover {
+      color: var(--color-secondary);
+      text-decoration: underline;
+    }
+
+    /* ── Source modal ───────────────────────────────────────────────────── */
+    .source-modal {
+      position: fixed; inset: 0; z-index: 200;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .source-modal[hidden] { display: none; }
+    .source-modal-backdrop {
+      position: absolute; inset: 0;
+      background: rgb(0 0 0 / .65);
+      backdrop-filter: blur(3px);
+    }
+    .source-modal-dialog {
+      position: relative; z-index: 1;
+      width: min(960px, 94vw); max-height: 86vh;
+      display: flex; flex-direction: column;
+      background: var(--color-base-200);
+      border: 1px solid var(--color-base-300);
+      border-radius: 10px;
+      box-shadow: 0 24px 72px rgb(0 0 0 / .65);
+      overflow: hidden;
+    }
+    .source-modal-header {
+      display: flex; align-items: center; gap: 8px;
+      padding: 10px 14px; flex-shrink: 0;
+      border-bottom: 1px solid var(--color-base-300);
+      background: var(--color-base-300);
+    }
+    .source-modal-title {
+      flex: 1;
+      font-family: var(--font-mono); font-size: 12px;
+      color: var(--color-primary);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .source-modal-body {
+      flex: 1; overflow: auto;
+    }
+    .source-modal-body pre[class*="language-"] {
+      margin: 0; border-radius: 0;
+      min-height: 100%;
+      font-size: 13px; line-height: 1.6;
+    }
+    /* line-numbers plugin overrides to fit the dark theme */
+    .source-modal-body .line-numbers .line-numbers-rows {
+      border-right: 1px solid var(--color-base-300);
+    }
+  </style>
+</head>
+<body>
+  <div class="visual-models-shell">
+    <nav class="visual-models-nav">
+      <div class="visual-models-nav-brand">visual_models <span>· association graph</span></div>
+      <div class="visual-models-nav-sep"></div>
+      <span class="visual-models-badge">development only</span>
+    </nav>
+
+    <div class="visual-models-content">
+      <%= yield %>
+    </div>
+  </div>
+
+  <%# Source-code viewer modal — rendered once, controlled by GraphController %>
+  <div class="source-modal" id="visual-models-source-modal" hidden>
+    <div class="source-modal-backdrop"></div>
+    <div class="source-modal-dialog">
+      <header class="source-modal-header">
+        <span class="source-modal-title" id="visual-models-source-title"></span>
+        <button class="btn btn-ghost btn-icon" id="visual-models-source-close" title="Close modal">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+          </svg>
+        </button>
+      </header>
+      <div class="source-modal-body">
+        <pre class="line-numbers"><code id="visual-models-source-code" class="language-ruby"></code></pre>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const { Application, Controller } = Stimulus;
+
+      const COL_W      = 220;
+      const HEAD_H     = 44;
+      const ROW_H      = 22;
+      const SECTION_H  = 18;
+      const PAD        = 12;
+      const R_CORNER   = 8;
+      const POLY_W     = 160;
+      const POLY_H     = 36;
+      const STORAGE_KEY_PREFIX = 'visual_models_positions';
+
+      function cssVar(el, name, fallback) {
+        const v = getComputedStyle(el).getPropertyValue(name).trim();
+        return v || fallback;
+      }
+
+      class GraphController extends Controller {
+        static targets = ['svg', 'search', 'panel', 'panelTitle', 'panelBody', 'sourceBtn'];
+        static values  = { graph: Object, scope: String, sourceUrl: String };
+
+        connect() {
+          this._zoom        = null;
+          this._sim         = null;
+          this._nodes       = [];
+          this._polyNodes   = [];
+          this._links       = [];
+          this._stiLinks    = [];
+          this._highlighted = null;
+          this._attrsHidden = false;
+          this._currentNode = null;
+
+          // Delegate clicks on model links inside the panel body
+          this._panelClickFn = (e) => {
+            const link = e.target.closest('[data-model-id]');
+            if (!link) return;
+            e.preventDefault();
+            const node = this._nodeById(link.dataset.modelId);
+            if (node) this._select(node);
+          };
+          this.panelBodyTarget.addEventListener('click', this._panelClickFn);
+
+          // Escape closes the source modal
+          this._keydownFn = (e) => {
+            if (e.key !== 'Escape') return;
+            const modal = document.getElementById('visual-models-source-modal');
+            if (modal && !modal.hidden) { modal.hidden = true; e.stopPropagation(); }
+          };
+          document.addEventListener('keydown', this._keydownFn);
+
+          // One-time source modal backdrop / close-button wiring
+          const modal = document.getElementById('visual-models-source-modal');
+          if (modal && !modal._visual_modelsReady) {
+            modal._visual_modelsReady = true;
+            modal.querySelector('.source-modal-backdrop')
+              ?.addEventListener('click', () => { modal.hidden = true; });
+            modal.querySelector('#visual-models-source-close')
+              ?.addEventListener('click', () => { modal.hidden = true; });
+          }
+
+          if (this.graphValue?.nodes?.length) {
+            requestAnimationFrame(() => this._render(this.graphValue));
+          }
+
+          this._resizeFn = () => this._onResize();
+          window.addEventListener('resize', this._resizeFn);
+        }
+
+        disconnect() {
+          this._sim?.stop();
+          window.removeEventListener('resize', this._resizeFn);
+          this.panelBodyTarget.removeEventListener('click', this._panelClickFn);
+          document.removeEventListener('keydown', this._keydownFn);
+        }
+
+        // ── search ────────────────────────────────────────────────────────
+
+        search(e) {
+          const q = e.target.value.trim().toLowerCase();
+          d3.select(this.svgTarget).selectAll('g.model-node')
+            .classed('dimmed', (d) => !!q && !d.id.toLowerCase().includes(q));
+        }
+
+        // ── zoom controls ─────────────────────────────────────────────────
+
+        zoomIn()  { d3.select(this.svgTarget).transition().call(this._zoom.scaleBy, 1.3); }
+        zoomOut() { d3.select(this.svgTarget).transition().call(this._zoom.scaleBy, 0.77); }
+
+        zoomFit() {
+          const svgEl  = this.svgTarget;
+          const canvas = svgEl.querySelector('.canvas');
+          if (!canvas) return;
+          const box = canvas.getBBox();
+          if (!box.width || !box.height) return;
+          const W     = svgEl.clientWidth  || 960;
+          const H     = svgEl.clientHeight || 600;
+          const scale = Math.min(W / box.width, H / box.height) * 0.88;
+          const tx    = W / 2 - scale * (box.x + box.width  / 2);
+          const ty    = H / 2 - scale * (box.y + box.height / 2);
+          d3.select(svgEl).transition().duration(600)
+            .call(this._zoom.transform, d3.zoomIdentity.translate(tx, ty).scale(scale));
+        }
+
+        resetLayout() {
+          try { localStorage.removeItem(this._storageKey()); } catch (_) {}
+          this._render(this.graphValue);
+        }
+
+        toggleAttrs() {
+          this._attrsHidden = !this._attrsHidden;
+          d3.select(this.svgTarget).classed('attrs-hidden', this._attrsHidden);
+          // shrink card heights when attrs hidden
+          d3.select(this.svgTarget).selectAll('rect.model-card')
+            .attr('height', (d) => this._cardHeight(d));
+          this._tickOnce();
+        }
+
+        // ── render ────────────────────────────────────────────────────────
+
+        _render(graph) {
+          const self = this;          // ← used by every D3 callback below; must precede them all
+          const svgEl = this.svgTarget;
+          svgEl.innerHTML = '';
+
+          const W = svgEl.clientWidth  || 960;
+          const H = svgEl.clientHeight || 600;
+          const svg = d3.select(svgEl);
+          const defs = svg.append('defs');
+
+          const C_BASE      = cssVar(svgEl, '--color-base-content', '#a6adba');
+          const C_SECOND    = cssVar(svgEl, '--color-secondary',    '#818cf8');
+          const C_SUCCESS   = cssVar(svgEl, '--color-success',      '#2bd4bd');
+          const C_ACCENT    = cssVar(svgEl, '--color-accent',       '#f471b5');
+          const C_WARNING   = cssVar(svgEl, '--color-warning',      '#f4c152');
+
+          // ── Markers (per-color so arrow heads match the line) ─────────
+          const arrow = (id, color) => {
+            const m = defs.append('marker').attr('id', id).attr('viewBox', '0 -5 10 10')
+              .attr('refX', 10).attr('refY', 0).attr('markerWidth', 7).attr('markerHeight', 7).attr('orient', 'auto');
+            m.append('path').attr('d', 'M0,-5L10,0L0,5').attr('fill', color);
+          };
+          const crow = (id, color) => {
+            const m = defs.append('marker').attr('id', id).attr('viewBox', '-1 -7 10 14')
+              .attr('refX', 0).attr('refY', 0).attr('markerWidth', 9).attr('markerHeight', 9).attr('orient', 'auto');
+            m.append('line').attr('x1',0).attr('y1',0).attr('x2',8).attr('y2',-6).attr('stroke',color).attr('stroke-width',1.5);
+            m.append('line').attr('x1',0).attr('y1',0).attr('x2',8).attr('y2', 0).attr('stroke',color).attr('stroke-width',1.5);
+            m.append('line').attr('x1',0).attr('y1',0).attr('x2',8).attr('y2', 6).attr('stroke',color).attr('stroke-width',1.5);
+          };
+          const tick = (id, color) => {
+            const m = defs.append('marker').attr('id', id).attr('viewBox', '-1 -6 5 12')
+              .attr('refX', 0).attr('refY', 0).attr('markerWidth', 5).attr('markerHeight', 7).attr('orient', 'auto');
+            m.append('line').attr('x1',0).attr('y1',-6).attr('x2',0).attr('y2',6).attr('stroke',color).attr('stroke-width',1.5);
+          };
+
+          arrow('vm-arrow-base',     C_BASE);
+          arrow('vm-arrow-success',  C_SUCCESS);
+          arrow('vm-arrow-secondary',C_SECOND);
+          arrow('vm-arrow-accent',   C_ACCENT);
+          arrow('vm-arrow-warning',  C_WARNING);
+          crow ('vm-crow-secondary', C_SECOND);
+          crow ('vm-crow-warning',   C_WARNING);
+          tick ('vm-tick-base',      C_BASE);
+          tick ('vm-tick-success',   C_SUCCESS);
+
+          const canvas = svg.append('g').attr('class', 'canvas');
+
+          this._zoom = d3.zoom().scaleExtent([0.1, 3])
+            .on('zoom', (e) => canvas.attr('transform', e.transform));
+          svg.call(this._zoom).on('dblclick.zoom', null);
+
+          // ── Hydrate node objects from saved positions ────────────────
+          const saved = this._loadPositions();
+          this._nodes = (graph.nodes || []).map((n) => {
+            const pos = saved[n.id];
+            return pos ? { ...n, x: pos.x, y: pos.y, fx: pos.x, fy: pos.y } : { ...n };
+          });
+          this._polyNodes = (graph.polymorphic_targets || []).map((p) => {
+            const pos = saved[p.id];
+            return pos ? { ...p, _poly: true, x: pos.x, y: pos.y, fx: pos.x, fy: pos.y } : { ...p, _poly: true };
+          });
+
+          // Compose link list — the through dashed extension renders as a separate link.
+          this._links = [];
+          (graph.links || []).forEach((l) => {
+            this._links.push({
+              source: l.from, target: l.to,
+              name: l.name, macro: l.macro, through: l.through,
+              polymorphic: l.polymorphic, optional: l.optional, inverse: l.inverse,
+              class_name: l.class_name
+            });
+          });
+          this._stiLinks = (graph.sti_links || []).map((l) => ({
+            source: l.from, target: l.to, _sti: true
+          }));
+
+          const allSimNodes = this._nodes.concat(this._polyNodes);
+          const allSimLinks = this._links.concat(this._stiLinks);
+          const allPositioned = allSimNodes.every((n) => n.fx != null);
+
+          const linkLayer  = canvas.append('g').attr('class', 'links');
+          const labelLayer = canvas.append('g').attr('class', 'link-labels');
+          const polyLayer  = canvas.append('g').attr('class', 'poly-nodes');
+          const nodeLayer  = canvas.append('g').attr('class', 'nodes');
+
+          this._sim = d3.forceSimulation(allSimNodes)
+            .force('link',    d3.forceLink(allSimLinks).id((d) => d.id).distance((l) => l._sti ? 200 : 320))
+            .force('charge',  d3.forceManyBody().strength(-1100))
+            .force('center',  d3.forceCenter(W / 2, H / 2))
+            .force('collide', d3.forceCollide(160))
+            .on('tick', () => this._tick());
+
+          // ── Edges ─────────────────────────────────────────────────────
+          this._linkSel = linkLayer.selectAll('path.edge').data(this._links).join('path')
+            .attr('class', (d) => this._edgeClass(d))
+            .attr('stroke-width', 1.5)
+            .attr('marker-end',   (d) => this._endMarker(d))
+            .attr('marker-start', (d) => this._startMarker(d));
+
+          this._stiSel = linkLayer.selectAll('path.edge-sti').data(this._stiLinks).join('path')
+            .attr('class', 'edge sti edge-sti')
+            .attr('stroke-width', 1.4);
+
+          // ── Edge labels ───────────────────────────────────────────────
+          this._labelSel = labelLayer.selectAll('text.edge-label').data(this._links).join('text')
+            .attr('class', 'edge-label')
+            .attr('text-anchor', 'middle').attr('dominant-baseline', 'middle')
+            .text((d) => this._edgeLabel(d));
+
+          // ── Polymorphic virtual nodes ────────────────────────────────
+          this._polySel = polyLayer.selectAll('g.poly-node').data(this._polyNodes, (d) => d.id).join('g')
+            .attr('class', 'poly-node').attr('cursor', 'grab')
+            .call(this._dragBehavior())
+            .on('click', (e, d) => { e.stopPropagation(); self._selectPoly(d); });
+
+          this._polySel.append('rect')
+            .attr('width', POLY_W).attr('height', POLY_H)
+            .attr('rx', POLY_H / 2).attr('ry', POLY_H / 2)
+            .attr('class', (d) => `poly-card ${self._polyWarnClass(d)}`);
+          this._polySel.append('text')
+            .attr('class', 'poly-text')
+            .attr('x', POLY_W / 2).attr('y', POLY_H / 2)
+            .attr('text-anchor', 'middle').attr('dominant-baseline', 'middle')
+            .text((d) => `polymorphic :${d.name}`);
+          // ⚠ icon when 0 or 1 candidate (unusual). Native polymorphic == 2+.
+          this._polySel.filter((d) => self._polyWarnLevel(d) !== null).append('text')
+            .attr('class', (d) => self._polyWarnLevel(d) === 'error' ? 'poly-warn error' : 'poly-warn')
+            .attr('x', POLY_W - 12).attr('y', POLY_H / 2 + 1)
+            .attr('text-anchor', 'middle').attr('dominant-baseline', 'middle')
+            .text('⚠');
+
+          // ── Model nodes ──────────────────────────────────────────────
+          this._nodeSel = nodeLayer.selectAll('g.model-node').data(this._nodes, (d) => d.id).join('g')
+            .attr('class', 'model-node').attr('cursor', 'grab')
+            .call(this._dragBehavior())
+            .on('click', (e, d) => { e.stopPropagation(); self._select(d); });
+
+          svg.on('click', () => self._clearSelection());
+
+          // Card body
+          this._nodeSel.append('rect')
+            .attr('class', (d) => `model-card kind-${d.kind}${d.is_view ? ' is-view' : ''}`)
+            .attr('width', COL_W).attr('height', (d) => self._cardHeight(d))
+            .attr('rx', R_CORNER).attr('ry', R_CORNER);
+
+          // Header background (two-rect trick to round only top corners)
+          this._nodeSel.append('rect')
+            .attr('class', (d) => `model-header-bg kind-${d.kind}`)
+            .attr('width', COL_W).attr('height', HEAD_H)
+            .attr('rx', R_CORNER).attr('ry', R_CORNER);
+          this._nodeSel.append('rect')
+            .attr('class', (d) => `model-header-bg kind-${d.kind}`)
+            .attr('y', R_CORNER).attr('width', COL_W).attr('height', HEAD_H - R_CORNER);
+
+          // Class name + table name
+          this._nodeSel.append('text').attr('class', 'model-name')
+            .attr('x', COL_W / 2).attr('y', 17)
+            .attr('dominant-baseline', 'middle').attr('text-anchor', 'middle')
+            .text((d) => d.id);
+          this._nodeSel.append('text').attr('class', 'model-table')
+            .attr('x', COL_W / 2).attr('y', 32)
+            .attr('dominant-baseline', 'middle').attr('text-anchor', 'middle')
+            .text((d) => self._headerSubtitle(d));
+
+          // Database badge — top-right of header, only when graph has >1 database
+          const dbCount = new Set(this._nodes.map((n) => n.database).filter(Boolean)).size;
+          if (dbCount > 1) {
+            const badge = this._nodeSel.filter((d) => d.database).append('g').attr('class', 'db-badge');
+            badge.append('rect')
+              .attr('class', 'db-badge-bg')
+              .attr('x', (d) => COL_W - this._badgeWidth(d.database) - 8)
+              .attr('y', 8)
+              .attr('width', (d) => this._badgeWidth(d.database))
+              .attr('height', 14)
+              .attr('rx', 7).attr('ry', 7);
+            badge.append('text')
+              .attr('class', 'db-badge-text')
+              .attr('x', (d) => COL_W - this._badgeWidth(d.database) / 2 - 8)
+              .attr('y', 16)
+              .attr('text-anchor', 'middle').attr('dominant-baseline', 'middle')
+              .text((d) => d.database);
+          }
+
+          // Field rows + section headers
+          this._nodeSel.each(function (d) {
+            const g = d3.select(this);
+            let y = HEAD_H + PAD / 2;
+
+            (d.fields || []).forEach((f, i) => {
+              const fy = y + ROW_H / 2;
+              const cls = ['field-name'];
+              if (f.primary) cls.push('primary');
+              else if (f.fk) cls.push('fk');
+              g.append('text').attr('class', cls.join(' '))
+                .attr('x', PAD).attr('y', fy).attr('dominant-baseline', 'middle').text(f.name);
+              g.append('text').attr('class', 'field-type')
+                .attr('x', COL_W - PAD).attr('y', fy)
+                .attr('dominant-baseline', 'middle').attr('text-anchor', 'end').text(f.type);
+              if (i < d.fields.length - 1) {
+                const lineY = y + ROW_H;
+                g.append('line').attr('class', 'field-divider')
+                  .attr('x1', PAD).attr('x2', COL_W - PAD).attr('y1', lineY).attr('y2', lineY);
+              }
+              y += ROW_H;
+            });
+
+            if ((d.virtuals || []).length) {
+              const sy = y + SECTION_H / 2;
+              g.append('line').attr('class', 'section-divider')
+                .attr('x1', PAD).attr('x2', COL_W - PAD).attr('y1', y + 2).attr('y2', y + 2);
+              g.append('text').attr('class', 'section-label')
+                .attr('x', PAD).attr('y', sy + 2).text('virtual');
+              y += SECTION_H;
+              d.virtuals.forEach((v, i) => {
+                const fy = y + ROW_H / 2;
+                g.append('text').attr('class', 'field-name virtual')
+                  .attr('x', PAD).attr('y', fy).attr('dominant-baseline', 'middle').text(v.name);
+                g.append('text').attr('class', 'field-type')
+                  .attr('x', COL_W - PAD).attr('y', fy)
+                  .attr('dominant-baseline', 'middle').attr('text-anchor', 'end').text(v.type);
+                if (i < d.virtuals.length - 1) {
+                  const lineY = y + ROW_H;
+                  g.append('line').attr('class', 'field-divider')
+                    .attr('x1', PAD).attr('x2', COL_W - PAD).attr('y1', lineY).attr('y2', lineY);
+                }
+                y += ROW_H;
+              });
+            }
+          });
+
+          this._sim.on('end', () => {
+            allSimNodes.forEach((d) => { d.fx = d.x; d.fy = d.y; });
+            self._savePositions();
+            self.zoomFit();
+          });
+
+          if (allPositioned) {
+            this._tick();
+            this._sim.alpha(0).stop();
+            this.zoomFit();
+          }
+        }
+
+        // ── ticking ───────────────────────────────────────────────────────
+
+        _tick() {
+          const self = this;
+          this._nodeSel?.attr('transform', (d) => `translate(${d.x ?? 0},${d.y ?? 0})`);
+          this._polySel?.attr('transform', (d) => `translate(${d.x ?? 0},${d.y ?? 0})`);
+
+          this._linkSel?.attr('d', (d) => {
+            const [x1, y1] = self._edgePoint(d.source, d.target, true);
+            const [x2, y2] = self._edgePoint(d.target, d.source, true);
+            return self._curve(x1, y1, x2, y2);
+          });
+          this._stiSel?.attr('d', (d) => {
+            const [x1, y1] = self._edgePoint(d.source, d.target, true);
+            const [x2, y2] = self._edgePoint(d.target, d.source, true);
+            return self._curve(x1, y1, x2, y2);
+          });
+          this._labelSel?.each(function (d) {
+            const [x1, y1] = self._edgePoint(d.source, d.target, false);
+            const [x2, y2] = self._edgePoint(d.target, d.source, false);
+            const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+            d3.select(this).attr('x', mx).attr('y', my - 6);
+          });
+        }
+
+        _tickOnce() { this._tick(); }
+
+        // ── header / badge helpers ────────────────────────────────────────
+
+        _headerSubtitle(d) {
+          let base = '';
+          if (d.table) base = d.table;
+          else if (d.kind === 'active_model') base = 'ActiveModel';
+          else if (d.abstract) base = 'abstract';
+          return d.is_view ? `${base} · view` : base;
+        }
+
+        _badgeWidth(label) {
+          // ~6.4px per mono char + 12px horizontal padding. Capped to keep it tidy.
+          return Math.min(96, Math.round((label || '').length * 6.4 + 12));
+        }
+
+        // ── polymorphic warning ───────────────────────────────────────────
+        // Conventions: 0 candidates = error; 1 candidate = warning; 2+ = none.
+
+        _polyWarnLevel(d) {
+          const n = (d.candidates || []).length;
+          if (n === 0) return 'error';
+          if (n === 1) return 'warn';
+          return null;
+        }
+
+        _polyWarnClass(d) {
+          const lvl = this._polyWarnLevel(d);
+          if (lvl === 'error') return 'warn-0';
+          if (lvl === 'warn')  return 'warn-1';
+          return '';
+        }
+
+        // ── geometry ──────────────────────────────────────────────────────
+
+        _cardHeight(d) {
+          if (d._poly) return POLY_H;
+          if (this._attrsHidden) return HEAD_H + PAD / 2;
+          const fields   = (d.fields || []).length;
+          const virtuals = (d.virtuals || []).length;
+          let h = HEAD_H + PAD;
+          if (fields)   h += fields * ROW_H;
+          if (virtuals) h += SECTION_H + virtuals * ROW_H;
+          return h;
+        }
+
+        _nodeSize(n) {
+          if (n._poly) return [POLY_W, POLY_H];
+          return [COL_W, this._cardHeight(n)];
+        }
+
+        _edgePoint(src, tgt, inset) {
+          const [sw, sh] = this._nodeSize(src);
+          const [tw, th] = this._nodeSize(tgt);
+          const scx = (src.x ?? 0) + sw / 2, scy = (src.y ?? 0) + sh / 2;
+          const tcx = (tgt.x ?? 0) + tw / 2, tcy = (tgt.y ?? 0) + th / 2;
+          const dx = tcx - scx, dy = tcy - scy;
+          const len = Math.sqrt(dx * dx + dy * dy);
+          if (len < 1) return [scx, scy];
+          const hw = sw / 2, hh = sh / 2;
+          const tx = dx === 0 ? Infinity : hw / Math.abs(dx);
+          const ty = dy === 0 ? Infinity : hh / Math.abs(dy);
+          const t  = Math.min(tx, ty) - (inset ? 4 / len : 0);
+          return [scx + dx * t, scy + dy * t];
+        }
+
+        _curve(x1, y1, x2, y2) {
+          const dx = Math.abs(x2 - x1), dy = Math.abs(y2 - y1);
+          if (dx >= dy) {
+            const mx = (x1 + x2) / 2;
+            return `M ${x1},${y1} C ${mx},${y1} ${mx},${y2} ${x2},${y2}`;
+          }
+          const my = (y1 + y2) / 2;
+          return `M ${x1},${y1} C ${x1},${my} ${x2},${my} ${x2},${y2}`;
+        }
+
+        // ── edge styling ──────────────────────────────────────────────────
+
+        _edgeClass(d) {
+          let c = `edge macro-${d.macro}`;
+          if (d.polymorphic) c += ' polymorphic';
+          if (d.through)     c += ' through';
+          return c;
+        }
+
+        _endMarker(d) {
+          if (d.polymorphic)    return 'url(#vm-arrow-accent)';
+          if (d.through)        return 'url(#vm-arrow-warning)';
+          if (d.macro === 'belongs_to')              return 'url(#vm-arrow-base)';
+          if (d.macro === 'has_one')                 return 'url(#vm-tick-success)';
+          if (d.macro === 'has_many')                return 'url(#vm-crow-secondary)';
+          if (d.macro === 'has_and_belongs_to_many') return 'url(#vm-crow-secondary)';
+          return 'url(#vm-arrow-base)';
+        }
+
+        _startMarker(d) {
+          if (d.macro === 'has_and_belongs_to_many') return 'url(#vm-crow-secondary)';
+          return null;
+        }
+
+        _edgeLabel(d) {
+          if (d.through) return `${d.name} (:through ${d.through})`;
+          return d.name;
+        }
+
+        // ── selection / panel ─────────────────────────────────────────────
+
+        _select(d) {
+          if (this._highlighted === d.id) {
+            this._clearSelection();
+            return;
+          }
+          this._highlighted = d.id;
+
+          const connected = new Set([d.id]);
+          this._links.forEach((l) => {
+            const s = l.source?.id ?? l.source;
+            const t = l.target?.id ?? l.target;
+            if (s === d.id || t === d.id) { connected.add(s); connected.add(t); }
+          });
+          this._stiLinks.forEach((l) => {
+            const s = l.source?.id ?? l.source;
+            const t = l.target?.id ?? l.target;
+            if (s === d.id || t === d.id) { connected.add(s); connected.add(t); }
+          });
+
+          this._nodeSel.classed('dimmed', (n) => !connected.has(n.id));
+          this._polySel.classed('dimmed', (n) => !connected.has(n.id));
+          const dimEdge = (l) => {
+            const s = l.source?.id ?? l.source;
+            const t = l.target?.id ?? l.target;
+            return !(connected.has(s) && connected.has(t));
+          };
+          this._linkSel.classed('dimmed', dimEdge).classed('highlight', (l) => !dimEdge(l));
+          this._stiSel.classed('dimmed', dimEdge);
+          this._labelSel.classed('dimmed', dimEdge);
+
+          this._openPanel(d);
+        }
+
+        _clearSelection() {
+          this._highlighted = null;
+          this._nodeSel?.classed('dimmed', false);
+          this._polySel?.classed('dimmed', false);
+          this._linkSel?.classed('dimmed', false).classed('highlight', false);
+          this._stiSel?.classed('dimmed', false);
+          this._labelSel?.classed('dimmed', false);
+          this._closePanel();
+        }
+
+        // ── polymorphic selection / panel ─────────────────────────────────
+
+        _selectPoly(d) {
+          if (this._highlighted === d.id) {
+            this._clearSelection();
+            return;
+          }
+          this._highlighted = d.id;
+
+          // Highlight the poly node + all "users" and "candidates".
+          const userNames      = new Set((d.users      || []).map((u) => u.model));
+          const candidateNames = new Set((d.candidates || []).map((c) => c.model));
+          const connected      = new Set([d.id, ...userNames, ...candidateNames]);
+
+          this._nodeSel.classed('dimmed', (n) => !connected.has(n.id));
+          this._polySel.classed('dimmed', (n) => n.id !== d.id);
+          const dimEdge = (l) => {
+            const s = l.source?.id ?? l.source;
+            const t = l.target?.id ?? l.target;
+            return !(connected.has(s) && connected.has(t));
+          };
+          this._linkSel.classed('dimmed', dimEdge).classed('highlight', (l) => !dimEdge(l));
+          this._stiSel.classed('dimmed', dimEdge);
+          this._labelSel.classed('dimmed', dimEdge);
+
+          this._openPolyPanel(d);
+        }
+
+        _openPolyPanel(d) {
+          this._currentNode = null;
+          const panel = this.panelTarget;
+          panel.hidden = false;
+          this.panelTitleTarget.textContent = `polymorphic :${d.name}`;
+          if (this.hasSourceBtnTarget) this.sourceBtnTarget.hidden = true;
+
+          const users      = d.users      || [];
+          const candidates = d.candidates || [];
+
+          const modelLink = (id) => this._nodeById(id)
+            ? `<a class="panel-model-link" data-model-id="${id}">${id}</a>`
+            : id;
+
+          let note;
+          if (candidates.length === 0) {
+            note = `<div class="panel-note error">
+              <strong>No candidate types found.</strong> No model in this graph declares
+              <code>as: :${d.name}</code>. The polymorphic <code>*_type</code> column
+              may point at a class outside the current scope, or the inverse association is missing.
+            </div>`;
+          } else if (candidates.length === 1) {
+            note = `<div class="panel-note warn">
+              <strong>Only one candidate type.</strong> If <code>${d.name}</code> can never
+              point at anything else, consider replacing the polymorphic association with
+              a direct <code>belongs_to</code>.
+            </div>`;
+          } else {
+            note = `<div class="panel-note info">
+              <strong>${candidates.length} candidate types.</strong> The actual class is
+              chosen at runtime from the <code>${d.name}_type</code> column. Any of the
+              listed models below could be on the other end.
+            </div>`;
+          }
+
+          const fmtUser = (u) => `<div class="panel-row">
+            <span class="left"><span class="panel-pill macro-belongs_to">belongs_to</span>${u.association}</span>
+            <span class="right">in ${modelLink(u.model)}</span>
+          </div>`;
+          const fmtCandidate = (c) => `<div class="panel-row">
+            <span class="left"><span class="panel-pill macro-${c.macro}">${c.macro}</span>${c.association}</span>
+            <span class="right">on ${modelLink(c.model)}</span>
+          </div>`;
+
+          this.panelBodyTarget.innerHTML = [
+            note,
+            `<div class="panel-section">
+               <h3>Used by · belongs_to (${users.length})</h3>
+               ${users.length ? users.map(fmtUser).join('') : '<div class="panel-empty">none</div>'}
+             </div>`,
+            `<div class="panel-section">
+               <h3>Candidate types · as: :${d.name} (${candidates.length})</h3>
+               ${candidates.length ? candidates.map(fmtCandidate).join('') : '<div class="panel-empty">none — consider adding the inverse <code>has_many … as: :' + d.name + '</code></div>'}
+             </div>`
+          ].join('');
+        }
+
+        closePanel() { this._clearSelection(); }
+
+        // ── source modal ──────────────────────────────────────────────────
+
+        openSource() {
+          if (this._currentNode?.source_location) this._openSourceModal(this._currentNode);
+        }
+
+        _openSourceModal(node) {
+          const modal   = document.getElementById('visual-models-source-modal');
+          if (!modal) return;
+          const titleEl = modal.querySelector('#visual-models-source-title');
+          const codeEl  = modal.querySelector('#visual-models-source-code');
+          const { file, line } = node.source_location;
+
+          titleEl.textContent = `${node.id} — ${file}:${line}`;
+          codeEl.className    = 'language-ruby';
+          codeEl.textContent  = 'Loading…';
+          modal.hidden = false;
+          if (window.Prism) Prism.highlightElement(codeEl);
+
+          const base = this.hasSourceUrlValue ? this.sourceUrlValue : '/visual_models/source';
+          fetch(`${base}?path=${encodeURIComponent(file)}`)
+            .then((r) => r.ok ? r.json() : r.json().then((d) => Promise.reject(d.error || r.statusText)))
+            .then((data) => {
+              codeEl.textContent = data.source;
+              if (window.Prism) {
+                Prism.highlightElement(codeEl);
+                requestAnimationFrame(() => this._scrollToLine(codeEl, line));
+              }
+            })
+            .catch((err) => { codeEl.textContent = `Error loading source: ${err}`; });
+        }
+
+        _scrollToLine(codeEl, lineNum) {
+          if (lineNum <= 1) return;
+          const body  = codeEl.closest('.source-modal-body');
+          if (!body) return;
+          const lineH = parseFloat(getComputedStyle(codeEl).lineHeight) || 22;
+          body.scrollTo({ top: Math.max(0, (lineNum - 1) * lineH - body.clientHeight / 3), behavior: 'smooth' });
+        }
+
+        // ── helpers ───────────────────────────────────────────────────────
+
+        _nodeById(id) {
+          return this._nodes.find((n) => n.id === id) || null;
+        }
+
+        _openPanel(d) {
+          this._currentNode = d;
+          const panel = this.panelTarget;
+          panel.hidden = false;
+          this.panelTitleTarget.textContent = d.id;
+          if (this.hasSourceBtnTarget) this.sourceBtnTarget.hidden = !d.source_location;
+
+          const outgoing = this._links.filter((l) => (l.source?.id ?? l.source) === d.id);
+          const incoming = this._links.filter((l) => (l.target?.id ?? l.target) === d.id);
+          const stiKids  = this._stiLinks.filter((l) => (l.source?.id ?? l.source) === d.id);
+          const stiPa    = this._stiLinks.filter((l) => (l.target?.id ?? l.target) === d.id);
+
+          const modelLink = (id) => {
+            if (!id) return '';
+            return this._nodeById(id)
+              ? `<a class="panel-model-link" data-model-id="${id}">${id}</a>`
+              : id;
+          };
+
+          const fmtAssoc = (l) => {
+            const target = l.target?.id ?? l.target;
+            const macro  = l.polymorphic ? 'polymorphic' : (l.through ? 'through' : l.macro);
+            const extra  = l.through ? ` :through ${l.through}` : (l.optional ? ' (optional)' : '');
+            const cls    = l.class_name && l.class_name !== target ? ` → ${l.class_name}` : '';
+            return `<div class="panel-row">
+              <span class="left"><span class="panel-pill macro-${macro}">${macro}</span>${l.name}${extra}</span>
+              <span class="right">${modelLink(target)}${cls}</span>
+            </div>`;
+          };
+
+          const fmtField = (f) => `<div class="panel-row">
+            <span class="left">${f.primary ? '🔑 ' : (f.fk ? '🔗 ' : '')}${f.name}</span>
+            <span class="right">${f.type}</span>
+          </div>`;
+
+          const fmtVirtual = (v) => `<div class="panel-row">
+            <span class="left">✨ ${v.name}</span>
+            <span class="right">${v.type}</span>
+          </div>`;
+
+          const fmtValid = (v) => {
+            const opts = Object.keys(v.options).filter((k) => k !== 'attributes').map((k) => {
+              const val = v.options[k];
+              if (val === true) return k;
+              return `${k}: ${typeof val === 'object' ? JSON.stringify(val) : val}`;
+            }).join(', ');
+            return `<div class="panel-row">
+              <span class="left"><span class="panel-pill">${v.kind}</span>${v.attribute}</span>
+              <span class="right">${opts || '—'}</span>
+            </div>`;
+          };
+
+          const html = [];
+
+          html.push(`<div class="panel-section">
+            <h3>Type</h3>
+            <div class="panel-row"><span class="left">kind</span><span class="right">${d.kind}${d.is_view ? ' <span class="panel-pill">view</span>' : ''}</span></div>
+            ${d.table    ? `<div class="panel-row"><span class="left">table</span><span class="right">${d.table}</span></div>` : ''}
+            ${d.database ? `<div class="panel-row"><span class="left">database</span><span class="right">${d.database}</span></div>` : ''}
+            ${d.module   ? `<div class="panel-row"><span class="left">namespace</span><span class="right">${d.module}</span></div>` : ''}
+            ${d.sti_parent ? `<div class="panel-row"><span class="left">STI parent</span><span class="right">${modelLink(d.sti_parent)}</span></div>` : ''}
+            ${d.abstract ? `<div class="panel-row"><span class="left">abstract</span><span class="right">true</span></div>` : ''}
+          </div>`);
+
+          html.push(`<div class="panel-section">
+            <h3>Associations · outgoing (${outgoing.length})</h3>
+            ${outgoing.length ? outgoing.map(fmtAssoc).join('') : '<div class="panel-empty">none</div>'}
+          </div>`);
+
+          html.push(`<div class="panel-section">
+            <h3>Referenced by · incoming (${incoming.length})</h3>
+            ${incoming.length ? incoming.map((l) => {
+              const src   = l.source?.id ?? l.source;
+              const macro = l.polymorphic ? 'polymorphic' : (l.through ? 'through' : l.macro);
+              return `<div class="panel-row">
+                <span class="left"><span class="panel-pill macro-${macro}">${macro}</span>${l.name}</span>
+                <span class="right">from ${modelLink(src)}</span>
+              </div>`;
+            }).join('') : '<div class="panel-empty">none</div>'}
+          </div>`);
+
+          if (stiKids.length || stiPa.length) {
+            html.push(`<div class="panel-section">
+              <h3>STI</h3>
+              ${stiPa.map((l) => {
+                const src = l.source?.id ?? l.source;
+                return `<div class="panel-row"><span class="left">inherits from</span><span class="right">${modelLink(src)}</span></div>`;
+              }).join('')}
+              ${stiKids.map((l) => {
+                const tgt = l.target?.id ?? l.target;
+                return `<div class="panel-row"><span class="left">parent of</span><span class="right">${modelLink(tgt)}</span></div>`;
+              }).join('')}
+            </div>`);
+          }
+
+          html.push(`<div class="panel-section">
+            <h3>Columns (${(d.fields || []).length})</h3>
+            ${(d.fields || []).length ? d.fields.map(fmtField).join('') : '<div class="panel-empty">none</div>'}
+          </div>`);
+
+          if ((d.virtuals || []).length) {
+            html.push(`<div class="panel-section">
+              <h3>Virtual attributes (${d.virtuals.length})</h3>
+              ${d.virtuals.map(fmtVirtual).join('')}
+            </div>`);
+          }
+
+          html.push(`<div class="panel-section">
+            <h3>Validations (${(d.validations || []).length})</h3>
+            ${(d.validations || []).length ? d.validations.map(fmtValid).join('') : '<div class="panel-empty">none</div>'}
+          </div>`);
+
+          this.panelBodyTarget.innerHTML = html.join('');
+        }
+
+        _closePanel() {
+          if (!this.hasPanelTarget) return;
+          this.panelTarget.hidden = true;
+          this.panelBodyTarget.innerHTML = '';
+        }
+
+        // ── drag ──────────────────────────────────────────────────────────
+
+        _dragBehavior() {
+          const self = this;
+          return d3.drag()
+            .on('start', (e, d) => { if (!e.active) self._sim.alphaTarget(0.15).restart(); d.fx = d.x; d.fy = d.y; })
+            .on('drag',  (e, d) => { d.fx = e.x; d.fy = e.y; })
+            .on('end',   (e, _d) => { if (!e.active) self._sim.alphaTarget(0); self._savePositions(); });
+        }
+
+        // ── localStorage ─────────────────────────────────────────────────
+
+        _storageKey() { return `${STORAGE_KEY_PREFIX}_${this.scopeValue || 'all'}`; }
+
+        _savePositions() {
+          try {
+            const pos = {};
+            this._nodes.forEach((d)     => { pos[d.id] = { x: d.x, y: d.y }; });
+            this._polyNodes.forEach((d) => { pos[d.id] = { x: d.x, y: d.y }; });
+            localStorage.setItem(this._storageKey(), JSON.stringify(pos));
+          } catch (_) {}
+        }
+
+        _loadPositions() {
+          try { return JSON.parse(localStorage.getItem(this._storageKey()) || '{}'); }
+          catch (_) { return {}; }
+        }
+
+        // ── resize ───────────────────────────────────────────────────────
+
+        _onResize() {
+          if (!this._sim) return;
+          const { clientWidth: W, clientHeight: H } = this.svgTarget;
+          this._sim.force('center', d3.forceCenter(W / 2, H / 2)).alpha(0.15).restart();
+        }
+      }
+
+      const application = Application.start();
+      application.register('graph', GraphController);
+    })();
+  </script>
+</body>
+</html>
